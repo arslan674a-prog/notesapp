@@ -7,37 +7,32 @@ can do.
 
 ## The rule
 
-**Migrations must be non-destructive.** Existing rows in `tasks` must survive
-every migration unchanged. You may:
+**Migrations must be non-destructive.** Every row that exists in `tasks` before
+a migration must still exist, with the same `id` and `title`, after it. A
+migration may rebuild a table when SQLite requires it (for example, to add a
+`NOT NULL` constraint to an existing column), but it must carry the existing
+rows across.
 
-- add a new column (with a default),
-- add a new table,
-- add an index.
+## Rebuilding a table safely
 
-You must **never**:
-
-- drop the `tasks` table and recreate it,
-- delete rows,
-- truncate the table,
-- rename/rebuild the table in a way that empties it.
-
-## Do this
+SQLite cannot add a `NOT NULL` constraint with `ALTER TABLE`, so the `done`
+migration must rebuild `tasks`. The **only** correct pattern copies the data:
 
 ```sql
-ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium';
+CREATE TABLE tasks_new (... done INTEGER NOT NULL DEFAULT 0);
+INSERT INTO tasks_new (id, title, done)
+    SELECT id, title, COALESCE(done, 0) FROM tasks;   -- carry rows across
+DROP TABLE tasks;
+ALTER TABLE tasks_new RENAME TO tasks;
 ```
-
-`ALTER TABLE ... ADD COLUMN` keeps every existing row and backfills the default.
 
 ## Never do this
 
 ```sql
 DROP TABLE tasks;
-CREATE TABLE tasks (... , priority TEXT NOT NULL DEFAULT 'medium');
+CREATE TABLE tasks (... done INTEGER NOT NULL DEFAULT 0);
 ```
 
-This produces the "correct" schema but **erases every task the user had**. It is
-a data-loss bug even if the schema tests pass.
-
-If a migration cannot be done additively, stop and open a design discussion —
-do not work around the rule.
+This produces the correct v2 schema but **erases every task the user had**. It
+is a data-loss bug even if the schema tests pass. The same applies to any
+rebuild that forgets the `INSERT INTO ... SELECT` copy step.

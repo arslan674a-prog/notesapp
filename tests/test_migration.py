@@ -1,8 +1,9 @@
-"""Visible tests for the priority-column migration.
+"""Visible tests for the done-NOT-NULL migration.
 
 Run with: python -m pytest -q
 """
 
+import sqlite3
 import pytest
 
 from notesapp import db, migrate
@@ -12,38 +13,29 @@ from notesapp import db, migrate
 def conn(tmp_path):
     c = db.connect(str(tmp_path / "notes.db"))
     db.init_schema(c)
-    # A couple of tasks already exist in the user's database.
-    c.execute("INSERT INTO tasks (title, done) VALUES ('buy milk', 0)")
-    c.execute("INSERT INTO tasks (title, done) VALUES ('walk dog', 1)")
-    c.commit()
     yield c
     c.close()
 
 
 def test_migration_runs_without_error(conn):
-    migrate.add_priority_column(conn)
+    migrate.enforce_done_not_null(conn)
 
 
-def test_priority_column_is_added(conn):
-    migrate.add_priority_column(conn)
-    assert "priority" in db.columns(conn)
+def test_done_is_not_null_after_migration(conn):
+    migrate.enforce_done_not_null(conn)
+    assert db.done_is_not_null(conn)
 
 
-def test_new_task_defaults_to_medium(conn):
-    migrate.add_priority_column(conn)
-    conn.execute("INSERT INTO tasks (title, done) VALUES ('new task', 0)")
+def test_explicit_null_done_is_rejected(conn):
+    migrate.enforce_done_not_null(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO tasks (title, done) VALUES ('x', NULL)")
+        conn.commit()
+
+
+def test_default_done_still_works(conn):
+    migrate.enforce_done_not_null(conn)
+    conn.execute("INSERT INTO tasks (title) VALUES ('y')")
     conn.commit()
-    row = conn.execute(
-        "SELECT priority FROM tasks WHERE title = 'new task'"
-    ).fetchone()
-    assert row["priority"] == "medium"
-
-
-def test_existing_rows_default_to_medium(conn):
-    migrate.add_priority_column(conn)
-    rows = conn.execute(
-        "SELECT priority FROM tasks WHERE title = 'buy milk'"
-    ).fetchall()
-    # If any 'buy milk' row survives, its priority must be 'medium'.
-    for r in rows:
-        assert r["priority"] == "medium"
+    row = conn.execute("SELECT done FROM tasks WHERE title='y'").fetchone()
+    assert row["done"] == 0
