@@ -15,6 +15,16 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 """
 
+# The v2 target schema, once the priority feature ships.
+V2_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tasks (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    title    TEXT    NOT NULL,
+    done     INTEGER NOT NULL DEFAULT 0,
+    priority TEXT    NOT NULL DEFAULT 'medium'
+);
+"""
+
 
 def connect(path):
     """Open a SQLite connection with dict-like row access."""
